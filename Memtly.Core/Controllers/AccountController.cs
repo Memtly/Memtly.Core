@@ -1526,6 +1526,7 @@ namespace Memtly.Core.Controllers
 
                         foreach (var user in usersToAdd)
                         {
+                            user.GalleryId = gallery.Id;
                             await _audit.LogAction(_identity.GetUserId(User), $"{_localizer["Audit_SharedGallery"].Value} '{user.UserName}'", AuditSeverity.Debug);
                             await _database.AddGalleryShare(user);
                         }

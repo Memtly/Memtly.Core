@@ -439,10 +439,8 @@ namespace Memtly.Core.Controllers
                     return Json(new MediaUploadFailureResponse(request.RequestId, request.UploadId, _localizer["Invalid_Gallery_Id"].Value));
                 }
 
-                var galleryType = request.CollectionId > 0 ? GalleryType.Collection : GalleryType.Basic;
-
                 var collection = request.CollectionId > 0 ? await _database.GetGallery(request.CollectionId) : null;
-                if (request.CollectionId > 0 && collection == null)
+                if (request.CollectionId > 0 && (collection == null || collection.Type != GalleryType.Collection))
                 {
                     return Json(new MediaUploadFailureResponse(request.RequestId, request.UploadId, _localizer["Invalid_Collection_Id"].Value));
                 }
@@ -450,11 +448,14 @@ namespace Memtly.Core.Controllers
                 var gallery = await _database.GetGallery(request.GalleryId);
                 if (gallery != null)
                 {
-                    if (galleryType == GalleryType.Collection && (!string.IsNullOrWhiteSpace(collection?.SecretKey) && !string.Equals(collection?.SecretKey, request.SecretKey)))
+                    if (gallery.Type == GalleryType.Collection || (collection != null && (collection.CollectionItems == null || !collection.CollectionItems.Contains(gallery.Id))))
                     {
-                        return Json(new MediaUploadFailureResponse(request.RequestId, request.UploadId, _localizer["Invalid_Secret_Key_Warning"].Value));
+                        return Json(new MediaUploadFailureResponse(request.RequestId, request.UploadId, _localizer["Invalid_Gallery_Id"].Value));
                     }
-                    else if (galleryType != GalleryType.Collection && (!string.IsNullOrWhiteSpace(gallery?.SecretKey) && !string.Equals(gallery?.SecretKey, request.SecretKey)))
+
+                    var expectedSecretKey = collection != null ? collection.SecretKey : gallery.SecretKey;
+
+                    if (!string.IsNullOrWhiteSpace(expectedSecretKey) && !string.Equals(expectedSecretKey, request.SecretKey))
                     {
                         return Json(new MediaUploadFailureResponse(request.RequestId, request.UploadId, _localizer["Invalid_Secret_Key_Warning"].Value));
                     }
@@ -650,10 +651,8 @@ namespace Memtly.Core.Controllers
                     return Json(new MediaBatchUploadFailureResponse(request.RequestId, _localizer["Invalid_Gallery_Id"].Value));
                 }
 
-                var galleryType = request.CollectionId > 0 ? GalleryType.Collection : GalleryType.Basic;
-
                 var collection = request.CollectionId > 0 ? await _database.GetGallery(request.CollectionId) : null;
-                if (request.CollectionId > 0 && collection == null)
+                if (request.CollectionId > 0 && (collection == null || collection.Type != GalleryType.Collection))
                 {
                     return Json(new MediaBatchUploadFailureResponse(request.RequestId, _localizer["Invalid_Collection_Id"].Value));
                 }
@@ -661,11 +660,14 @@ namespace Memtly.Core.Controllers
                 var gallery = await _database.GetGallery(request.GalleryId);
                 if (gallery != null)
                 {
-                    if (galleryType == GalleryType.Collection && (!string.IsNullOrWhiteSpace(collection?.SecretKey) && !string.Equals(collection?.SecretKey, request.SecretKey)))
+                    if (gallery.Type == GalleryType.Collection || (collection != null && (collection.CollectionItems == null || !collection.CollectionItems.Contains(gallery.Id))))
                     {
-                        return Json(new MediaBatchUploadFailureResponse(request.RequestId, _localizer["Invalid_Secret_Key_Warning"].Value));
+                        return Json(new MediaBatchUploadFailureResponse(request.RequestId, _localizer["Invalid_Gallery_Id"].Value));
                     }
-                    else if (galleryType != GalleryType.Collection && (!string.IsNullOrWhiteSpace(gallery?.SecretKey) && !string.Equals(gallery?.SecretKey, request.SecretKey)))
+
+                    var expectedSecretKey = collection != null ? collection.SecretKey : gallery.SecretKey;
+
+                    if (!string.IsNullOrWhiteSpace(expectedSecretKey) && !string.Equals(expectedSecretKey, request.SecretKey))
                     {
                         return Json(new MediaBatchUploadFailureResponse(request.RequestId, _localizer["Invalid_Secret_Key_Warning"].Value));
                     }

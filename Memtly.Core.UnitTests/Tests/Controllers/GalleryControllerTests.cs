@@ -839,6 +839,280 @@ namespace Memtly.Core.UnitTests.Tests.Helpers
             Assert.That(JsonResponseHelper.GetPropertyValue(actual.Value, "Errors", new List<string>()).Count, Is.GreaterThan(0));
         }
 
+        [TestCase()]
+        public async Task GalleryController_UploadFileChunk_DecoyCollection()
+        {
+            _database.GetUser(Arg.Any<int>()).Returns(new UserModel());
+            _file.FileExists(Arg.Any<string>()).Returns(true);
+
+            _database.GetGallery(5).Returns(Task.FromResult<GalleryModel?>(new GalleryModel()
+            {
+                Id = 5,
+                Identifier = "decoy",
+                Name = "decoy",
+                ApprovedItems = 0,
+                PendingItems = 0,
+                TotalItems = 0,
+                Owner = 1,
+                Type = GalleryType.Basic
+            }));
+
+            var controller = new GalleryController(_settings, _database, _file, _deviceDetector, _image, _notification, _encryption, _url, _identity, _logger, _localizer);
+            controller.ControllerContext.HttpContext = MockData.MockHttpContext();
+
+            var request = new MediaUploadRequest()
+            {
+                RequestId = Guid.NewGuid().ToString(),
+                UploadId = Guid.NewGuid().ToString(),
+                CollectionId = 5,
+                GalleryId = 1,
+                SecretKey = string.Empty,
+                File = new FormFile(null, 0, 0, "TestFile_001", $"{Guid.NewGuid()}.jpg"),
+                FileSize = 10,
+                FileChecksum = Guid.NewGuid().ToString(),
+                ChunkIndex = 0,
+                TotalChunks = 1
+            };
+
+            JsonResult actual = (JsonResult)await controller.UploadFileChunk(request);
+            Assert.That(actual, Is.TypeOf<JsonResult>());
+            Assert.That(actual?.Value, Is.Not.Null);
+            Assert.That(JsonResponseHelper.GetPropertyValue(actual.Value, "Success", false), Is.False);
+            Assert.That(JsonResponseHelper.GetPropertyValue(actual.Value, "Complete", false), Is.False);
+            Assert.That(JsonResponseHelper.GetPropertyValue(actual.Value, "Errors", new List<string>()).Count, Is.GreaterThan(0));
+        }
+
+        [TestCase()]
+        public async Task GalleryController_UploadFileChunk_NotCollectionMember()
+        {
+            _database.GetUser(Arg.Any<int>()).Returns(new UserModel());
+            _file.FileExists(Arg.Any<string>()).Returns(true);
+
+            _database.GetGallery(2).Returns(Task.FromResult<GalleryModel?>(new GalleryModel()
+            {
+                Id = 2,
+                Identifier = "blaa",
+                Name = "blaa",
+                SecretKey = "456789",
+                ApprovedItems = 2,
+                PendingItems = 1,
+                TotalItems = 3,
+                Owner = 1,
+                Type = GalleryType.Collection,
+                CollectionItems = new List<int>() { 1 }
+            }));
+
+            var controller = new GalleryController(_settings, _database, _file, _deviceDetector, _image, _notification, _encryption, _url, _identity, _logger, _localizer);
+            controller.ControllerContext.HttpContext = MockData.MockHttpContext();
+
+            var request = new MediaUploadRequest()
+            {
+                RequestId = Guid.NewGuid().ToString(),
+                UploadId = Guid.NewGuid().ToString(),
+                CollectionId = 2,
+                GalleryId = 3,
+                SecretKey = "456789",
+                File = new FormFile(null, 0, 0, "TestFile_001", $"{Guid.NewGuid()}.jpg"),
+                FileSize = 10,
+                FileChecksum = Guid.NewGuid().ToString(),
+                ChunkIndex = 0,
+                TotalChunks = 1
+            };
+
+            JsonResult actual = (JsonResult)await controller.UploadFileChunk(request);
+            Assert.That(actual, Is.TypeOf<JsonResult>());
+            Assert.That(actual?.Value, Is.Not.Null);
+            Assert.That(JsonResponseHelper.GetPropertyValue(actual.Value, "Success", false), Is.False);
+            Assert.That(JsonResponseHelper.GetPropertyValue(actual.Value, "Complete", false), Is.False);
+            Assert.That(JsonResponseHelper.GetPropertyValue(actual.Value, "Errors", new List<string>()).Count, Is.GreaterThan(0));
+        }
+
+        [TestCase()]
+        public async Task GalleryController_UploadFileChunk_CollectionKeySufficient()
+        {
+            _database.GetUser(Arg.Any<int>()).Returns(new UserModel());
+            _file.FileExists(Arg.Any<string>()).Returns(true);
+
+            _database.GetGallery(2).Returns(Task.FromResult<GalleryModel?>(new GalleryModel()
+            {
+                Id = 2,
+                Identifier = "blaa",
+                Name = "blaa",
+                SecretKey = "456789",
+                ApprovedItems = 2,
+                PendingItems = 1,
+                TotalItems = 3,
+                Owner = 1,
+                Type = GalleryType.Collection,
+                CollectionItems = new List<int>() { 1 }
+            }));
+
+            var controller = new GalleryController(_settings, _database, _file, _deviceDetector, _image, _notification, _encryption, _url, _identity, _logger, _localizer);
+            controller.ControllerContext.HttpContext = MockData.MockHttpContext();
+
+            var request = new MediaUploadRequest()
+            {
+                RequestId = Guid.NewGuid().ToString(),
+                UploadId = Guid.NewGuid().ToString(),
+                CollectionId = 2,
+                GalleryId = 1,
+                SecretKey = "456789",
+                File = new FormFile(null, 0, 0, "TestFile_001", $"{Guid.NewGuid()}.jpg"),
+                FileSize = 10,
+                FileChecksum = Guid.NewGuid().ToString(),
+                ChunkIndex = 0,
+                TotalChunks = 1
+            };
+
+            JsonResult actual = (JsonResult)await controller.UploadFileChunk(request);
+            Assert.That(actual, Is.TypeOf<JsonResult>());
+            Assert.That(actual?.Value, Is.Not.Null);
+            Assert.That(string.IsNullOrWhiteSpace(JsonResponseHelper.GetPropertyValue(actual.Value, "RequestId", string.Empty)), Is.False);
+            Assert.That(string.IsNullOrWhiteSpace(JsonResponseHelper.GetPropertyValue(actual.Value, "UploadId", string.Empty)), Is.False);
+            Assert.That(JsonResponseHelper.GetPropertyValue(actual.Value, "Success", false), Is.True);
+            Assert.That(JsonResponseHelper.GetPropertyValue(actual.Value, "Complete", false), Is.True);
+            Assert.That(JsonResponseHelper.GetPropertyValue(actual.Value, "Errors", new List<string>()).Count, Is.EqualTo(0));
+        }
+
+        [TestCase()]
+        public async Task GalleryController_UploadFileChunk_CollectionDestination()
+        {
+            _database.GetUser(Arg.Any<int>()).Returns(new UserModel());
+            _file.FileExists(Arg.Any<string>()).Returns(true);
+
+            var controller = new GalleryController(_settings, _database, _file, _deviceDetector, _image, _notification, _encryption, _url, _identity, _logger, _localizer);
+            controller.ControllerContext.HttpContext = MockData.MockHttpContext();
+
+            var request = new MediaUploadRequest()
+            {
+                RequestId = Guid.NewGuid().ToString(),
+                UploadId = Guid.NewGuid().ToString(),
+                CollectionId = 0,
+                GalleryId = 2,
+                SecretKey = "456789",
+                File = new FormFile(null, 0, 0, "TestFile_001", $"{Guid.NewGuid()}.jpg"),
+                FileSize = 10,
+                FileChecksum = Guid.NewGuid().ToString(),
+                ChunkIndex = 0,
+                TotalChunks = 1
+            };
+
+            JsonResult actual = (JsonResult)await controller.UploadFileChunk(request);
+            Assert.That(actual, Is.TypeOf<JsonResult>());
+            Assert.That(actual?.Value, Is.Not.Null);
+            Assert.That(JsonResponseHelper.GetPropertyValue(actual.Value, "Success", false), Is.False);
+            Assert.That(JsonResponseHelper.GetPropertyValue(actual.Value, "Complete", false), Is.False);
+            Assert.That(JsonResponseHelper.GetPropertyValue(actual.Value, "Errors", new List<string>()).Count, Is.GreaterThan(0));
+        }
+
+        [TestCase()]
+        public async Task GalleryController_UploadCompleted_DecoyCollection()
+        {
+            _database.GetGallery(5).Returns(Task.FromResult<GalleryModel?>(new GalleryModel()
+            {
+                Id = 5,
+                Identifier = "decoy",
+                Name = "decoy",
+                ApprovedItems = 0,
+                PendingItems = 0,
+                TotalItems = 0,
+                Owner = 1,
+                Type = GalleryType.Basic
+            }));
+
+            var controller = new GalleryController(_settings, _database, _file, _deviceDetector, _image, _notification, _encryption, _url, _identity, _logger, _localizer);
+            controller.ControllerContext.HttpContext = MockData.MockHttpContext();
+
+            var request = new MediaBatchUploadRequest()
+            {
+                RequestId = Guid.NewGuid().ToString(),
+                CollectionId = 5,
+                GalleryId = 1,
+                SecretKey = string.Empty,
+                UploadCount = 1
+            };
+
+            JsonResult actual = (JsonResult)await controller.UploadCompleted(request);
+            Assert.That(actual, Is.TypeOf<JsonResult>());
+            Assert.That(actual?.Value, Is.Not.Null);
+            Assert.That(JsonResponseHelper.GetPropertyValue(actual.Value, "Success", false), Is.False);
+            Assert.That(JsonResponseHelper.GetPropertyValue(actual.Value, "Errors", new List<string>()).Count, Is.GreaterThan(0));
+        }
+
+        [TestCase()]
+        public async Task GalleryController_UploadCompleted_NotCollectionMember()
+        {
+            _database.GetGallery(2).Returns(Task.FromResult<GalleryModel?>(new GalleryModel()
+            {
+                Id = 2,
+                Identifier = "blaa",
+                Name = "blaa",
+                SecretKey = "456789",
+                ApprovedItems = 2,
+                PendingItems = 1,
+                TotalItems = 3,
+                Owner = 1,
+                Type = GalleryType.Collection,
+                CollectionItems = new List<int>() { 1 }
+            }));
+
+            var controller = new GalleryController(_settings, _database, _file, _deviceDetector, _image, _notification, _encryption, _url, _identity, _logger, _localizer);
+            controller.ControllerContext.HttpContext = MockData.MockHttpContext();
+
+            var request = new MediaBatchUploadRequest()
+            {
+                RequestId = Guid.NewGuid().ToString(),
+                CollectionId = 2,
+                GalleryId = 3,
+                SecretKey = "456789",
+                UploadCount = 1
+            };
+
+            JsonResult actual = (JsonResult)await controller.UploadCompleted(request);
+            Assert.That(actual, Is.TypeOf<JsonResult>());
+            Assert.That(actual?.Value, Is.Not.Null);
+            Assert.That(JsonResponseHelper.GetPropertyValue(actual.Value, "Success", false), Is.False);
+            Assert.That(JsonResponseHelper.GetPropertyValue(actual.Value, "Errors", new List<string>()).Count, Is.GreaterThan(0));
+        }
+
+        [TestCase()]
+        public async Task GalleryController_UploadCompleted_CollectionKeySufficient()
+        {
+            _database.GetUser(Arg.Any<int>()).Returns(new UserModel());
+
+            _database.GetGallery(2).Returns(Task.FromResult<GalleryModel?>(new GalleryModel()
+            {
+                Id = 2,
+                Identifier = "blaa",
+                Name = "blaa",
+                SecretKey = "456789",
+                ApprovedItems = 2,
+                PendingItems = 1,
+                TotalItems = 3,
+                Owner = 1,
+                Type = GalleryType.Collection,
+                CollectionItems = new List<int>() { 1 }
+            }));
+
+            var controller = new GalleryController(_settings, _database, _file, _deviceDetector, _image, _notification, _encryption, _url, _identity, _logger, _localizer);
+            controller.ControllerContext.HttpContext = MockData.MockHttpContext();
+
+            var request = new MediaBatchUploadRequest()
+            {
+                RequestId = Guid.NewGuid().ToString(),
+                CollectionId = 2,
+                GalleryId = 1,
+                SecretKey = "456789",
+                UploadCount = 1
+            };
+
+            JsonResult actual = (JsonResult)await controller.UploadCompleted(request);
+            Assert.That(actual, Is.TypeOf<JsonResult>());
+            Assert.That(actual?.Value, Is.Not.Null);
+            Assert.That(JsonResponseHelper.GetPropertyValue(actual.Value, "Success", false), Is.True);
+            Assert.That(JsonResponseHelper.GetPropertyValue(actual.Value, "Errors", new List<string>()).Count, Is.EqualTo(0));
+        }
+
         private IDictionary<string, GalleryModel> GetMockGalleryData()
         {
             return new Dictionary<string, GalleryModel>()

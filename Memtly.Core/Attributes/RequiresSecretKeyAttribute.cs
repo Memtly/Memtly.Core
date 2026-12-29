@@ -47,8 +47,17 @@ namespace Memtly.Core.Attributes
                                 var key = urlHelper!.ExtractQueryValue(request, "key", string.Empty);
                                 var enc = urlHelper!.ExtractQueryValue(request, "enc", "false")!.ToLower();
 
-                                var isEncrypted = bool.Parse(enc);
-                                if (!isEncrypted && !string.IsNullOrWhiteSpace(key) && encryptionHelper.IsEncryptionEnabled())
+                                if (!bool.TryParse(enc, out var isEncrypted))
+                                {
+                                    var logger = filterContext.HttpContext.RequestServices.GetService<ILogger<RequiresSecretKeyAttribute>>();
+                                    if (logger != null)
+                                    {
+                                        logger.LogWarning($"A request was made to an endpoint with an invalid encryption flag");
+                                    }
+
+                                    filterContext.Result = new RedirectToActionResult("Index", "Error", new { Reason = ErrorCode.InvalidSecretKey }, false);
+                                }
+                                else if (!isEncrypted && !string.IsNullOrWhiteSpace(key) && encryptionHelper.IsEncryptionEnabled())
                                 {
                                     var queryString = HttpUtility.ParseQueryString(request.QueryString.ToString());
                                     queryString.Set("enc", "true");
@@ -89,6 +98,8 @@ namespace Memtly.Core.Attributes
                 {
                     logger.LogError(ex, $"Failed to validate secure key - {ex?.Message}");
                 }
+
+                filterContext.Result = new RedirectToActionResult("Index", "Error", new { Reason = ErrorCode.UnexpectedError }, false);
             }
         }
     }
