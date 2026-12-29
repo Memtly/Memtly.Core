@@ -87,7 +87,8 @@ namespace Memtly.Core.Helpers
             {
                 try
                 {
-                    var value = ctx.Query.FirstOrDefault(x => string.Equals(key, x.Key, StringComparison.OrdinalIgnoreCase)).Value.ToString()?.Trim('/')?.Trim();
+                    var values = ctx.Query.FirstOrDefault(x => string.Equals(key, x.Key, StringComparison.OrdinalIgnoreCase)).Value;
+                    var value = values.FirstOrDefault()?.Trim('/')?.Trim();
                     if (!string.IsNullOrWhiteSpace(value))
                     {
                         return value;

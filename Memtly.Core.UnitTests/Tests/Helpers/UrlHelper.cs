@@ -132,5 +132,17 @@ namespace Memtly.Core.UnitTests.Tests.Helpers
             var actual = new UrlHelper(_settings).ExtractQueryValue(mockContext?.Request, key, string.Empty);
             Assert.That(actual, Is.EqualTo(expected));
         }
+
+        [TestCase("?a=123&a=456&b=789", "a", "123")]
+        [TestCase("?a=123&a=456&b=789", "b", "789")]
+        [TestCase("?A=123&a=456", "a", "123")]
+        public void UrlHelper_ExtractQueryValue_DuplicateKeys_ReturnsFirstValue(string queryString, string key, string expected)
+        {
+            var mockContext = MockData.MockHttpContext();
+            mockContext.Request.QueryString = new QueryString(queryString);
+
+            var actual = new UrlHelper(_settings).ExtractQueryValue(mockContext.Request, key, string.Empty);
+            Assert.That(actual, Is.EqualTo(expected));
+        }
     }
 }
