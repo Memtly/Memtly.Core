@@ -145,16 +145,112 @@ namespace Memtly.Core.UnitTests.Tests.Helpers
         {
             var filterContext = RunAttribute("?id=all");
 
-            Assert.That(filterContext.Result, Is.Null);
+            Assert.That(filterContext.Result, Is.InstanceOf<RedirectToActionResult>());
+
+            var redirect = (RedirectToActionResult)filterContext.Result!;
+            Assert.That(redirect.ActionName, Is.EqualTo("Index"));
+            Assert.That(redirect.ControllerName, Is.EqualTo("Error"));
+            Assert.That(redirect.RouteValues["Reason"], Is.EqualTo(ErrorCode.UnexpectedError));
         }
 
-        private ActionExecutingContext RunAttribute(string queryString)
+        [Test]
+        public void RequiresSecretKey_MissingDatabaseHelper_RefusesAccess()
         {
-            var services = new ServiceCollection()
-                .AddSingleton(_database)
-                .AddSingleton<IEncryptionHelper>(_encryption)
-                .AddSingleton<Memtly.Core.Helpers.IUrlHelper>(new Memtly.Core.Helpers.UrlHelper(_settings))
-                .BuildServiceProvider();
+            var filterContext = RunAttribute($"?identifier={KeyedIdentifier}", withDatabase: false);
+
+            Assert.That(filterContext.Result, Is.InstanceOf<RedirectToActionResult>());
+
+            var redirect = (RedirectToActionResult)filterContext.Result!;
+            Assert.That(redirect.ActionName, Is.EqualTo("Index"));
+            Assert.That(redirect.ControllerName, Is.EqualTo("Error"));
+            Assert.That(redirect.RouteValues["Reason"], Is.EqualTo(ErrorCode.UnexpectedError));
+        }
+
+        [Test]
+        public void RequiresSecretKey_MissingEncryptionHelper_RefusesAccess()
+        {
+            var filterContext = RunAttribute($"?identifier={KeyedIdentifier}&enc=true&key={EncryptedSecret}", withEncryption: false);
+
+            Assert.That(filterContext.Result, Is.InstanceOf<RedirectToActionResult>());
+
+            var redirect = (RedirectToActionResult)filterContext.Result!;
+            Assert.That(redirect.ActionName, Is.EqualTo("Index"));
+            Assert.That(redirect.ControllerName, Is.EqualTo("Error"));
+            Assert.That(redirect.RouteValues["Reason"], Is.EqualTo(ErrorCode.UnexpectedError));
+        }
+
+        [Test]
+        public void RequiresSecretKey_MissingUrlHelper_RefusesAccess()
+        {
+            var filterContext = RunAttribute($"?identifier={KeyedIdentifier}&enc=true&key={EncryptedSecret}", withUrlHelper: false);
+
+            Assert.That(filterContext.Result, Is.InstanceOf<RedirectToActionResult>());
+
+            var redirect = (RedirectToActionResult)filterContext.Result!;
+            Assert.That(redirect.ActionName, Is.EqualTo("Index"));
+            Assert.That(redirect.ControllerName, Is.EqualTo("Error"));
+            Assert.That(redirect.RouteValues["Reason"], Is.EqualTo(ErrorCode.UnexpectedError));
+        }
+
+        [Test]
+        public void RequiresSecretKey_UnloadableGallery_RefusesAccess()
+        {
+            _database.GetGallery(5).Returns(Task.FromResult<GalleryModel?>(null));
+
+            var filterContext = RunAttribute($"?identifier={KeyedIdentifier}&enc=true&key={EncryptedSecret}");
+
+            Assert.That(filterContext.Result, Is.InstanceOf<RedirectToActionResult>());
+
+            var redirect = (RedirectToActionResult)filterContext.Result!;
+            Assert.That(redirect.ActionName, Is.EqualTo("Index"));
+            Assert.That(redirect.ControllerName, Is.EqualTo("Error"));
+            Assert.That(redirect.RouteValues["Reason"], Is.EqualTo(ErrorCode.InvalidGalleryId));
+        }
+
+        [Test]
+        public void RequiresSecretKey_UncomputableSecretKey_RefusesAccess()
+        {
+            _database.GetGalleryId("unit_test_uncomputable").Returns(Task.FromResult<int?>(7));
+            _database.GetGallery(7).Returns(Task.FromResult<GalleryModel?>(new GalleryModel
+            {
+                Id = 7,
+                Identifier = "unit_test_uncomputable",
+                Name = "Unit Test Uncomputable",
+                SecretKey = "unit-test-uncomputable-secret",
+                Type = GalleryType.Basic
+            }));
+            _encryption.Encrypt("unit-test-uncomputable-secret").Returns(string.Empty);
+
+            var filterContext = RunAttribute($"?identifier=unit_test_uncomputable&enc=true&key=any-key");
+
+            Assert.That(filterContext.Result, Is.InstanceOf<RedirectToActionResult>());
+
+            var redirect = (RedirectToActionResult)filterContext.Result!;
+            Assert.That(redirect.ActionName, Is.EqualTo("Index"));
+            Assert.That(redirect.ControllerName, Is.EqualTo("Error"));
+            Assert.That(redirect.RouteValues["Reason"], Is.EqualTo(ErrorCode.InvalidSecretKey));
+        }
+
+        private ActionExecutingContext RunAttribute(string queryString, bool withDatabase = true, bool withEncryption = true, bool withUrlHelper = true)
+        {
+            var serviceCollection = new ServiceCollection();
+
+            if (withDatabase)
+            {
+                serviceCollection.AddSingleton(_database);
+            }
+
+            if (withEncryption)
+            {
+                serviceCollection.AddSingleton<IEncryptionHelper>(_encryption);
+            }
+
+            if (withUrlHelper)
+            {
+                serviceCollection.AddSingleton<Memtly.Core.Helpers.IUrlHelper>(new Memtly.Core.Helpers.UrlHelper(_settings));
+            }
+
+            var services = serviceCollection.BuildServiceProvider();
 
             var httpContext = new DefaultHttpContext
             {

@@ -11,89 +11,86 @@ namespace Memtly.Core.Attributes
     {
         public override void OnActionExecuting(ActionExecutingContext filterContext)
         {
+            var request = filterContext.HttpContext.Request;
+            var services = filterContext.HttpContext.RequestServices;
+
             try
             {
-                int? galleryId = null;
+                var databaseHelper = services.GetService<IDatabaseHelper>();
+                var urlHelper = services.GetService<Helpers.IUrlHelper>();
+                var encryptionHelper = services.GetService<IEncryptionHelper>();
 
-                var request = filterContext.HttpContext.Request;
-                var databaseHelper = filterContext.HttpContext.RequestServices.GetService<IDatabaseHelper>();
-                var urlHelper = filterContext.HttpContext.RequestServices.GetService<Helpers.IUrlHelper>();
-
-                if (databaseHelper != null)
+                if (databaseHelper == null || urlHelper == null || encryptionHelper == null)
                 {
-                    var galleryIdentifier = urlHelper!.ExtractQueryValue(request, "identifier", null)?.ToLower();
-                    if (!string.IsNullOrWhiteSpace(galleryIdentifier))
+                    filterContext.Result = new RedirectToActionResult("Index", "Error", new { Reason = ErrorCode.UnexpectedError }, false);
+                    return;
+                }
+
+                var galleryIdentifier = urlHelper.ExtractQueryValue(request, "identifier", null)?.ToLower();
+                if (string.IsNullOrWhiteSpace(galleryIdentifier))
+                {
+                    filterContext.Result = new RedirectToActionResult("Index", "Error", new { Reason = ErrorCode.UnexpectedError }, false);
+                    return;
+                }
+
+                var galleryId = databaseHelper.GetGalleryId(galleryIdentifier).Result;
+                if (galleryId == null)
+                {
+                    filterContext.Result = new RedirectToActionResult("Index", "Error", new { Reason = ErrorCode.InvalidGalleryId }, false);
+                    return;
+                }
+
+                var gallery = databaseHelper.GetGallery(galleryId.Value).Result;
+                if (gallery == null)
+                {
+                    filterContext.Result = new RedirectToActionResult("Index", "Error", new { Reason = ErrorCode.InvalidGalleryId }, false);
+                    return;
+                }
+
+                var key = urlHelper.ExtractQueryValue(request, "key", string.Empty);
+                var enc = urlHelper.ExtractQueryValue(request, "enc", "false")!.ToLower();
+
+                if (!bool.TryParse(enc, out var isEncrypted))
+                {
+                    filterContext.Result = new RedirectToActionResult("Index", "Error", new { Reason = ErrorCode.InvalidSecretKey }, false);
+                    return;
+                }
+
+                if (!isEncrypted && !string.IsNullOrWhiteSpace(key) && encryptionHelper.IsEncryptionEnabled())
+                {
+                    var queryString = HttpUtility.ParseQueryString(request.QueryString.ToString());
+                    queryString.Set("enc", "true");
+                    queryString.Set("key", encryptionHelper.Encrypt(key));
+
+                    filterContext.Result = new RedirectResult($"/Gallery?{queryString.ToString()}");
+                    return;
+                }
+
+                if (!string.IsNullOrWhiteSpace(gallery.SecretKey))
+                {
+                    if (string.IsNullOrWhiteSpace(key))
                     {
-                        galleryId = databaseHelper.GetGalleryId(galleryIdentifier).Result;
+                        filterContext.Result = new RedirectResult($"/Gallery/Login?identifier={gallery.Identifier}");
+                        return;
                     }
 
-                    if (galleryId == null)
+                    var secretKey = encryptionHelper.IsEncryptionEnabled() ? encryptionHelper.Encrypt(gallery.SecretKey) : gallery.SecretKey;
+                    if (string.IsNullOrWhiteSpace(secretKey))
                     {
-                        var galleryName = urlHelper!.ExtractQueryValue(request, "id", null)?.ToLower() ?? SystemGalleries.DefaultGallery.ToLower();
-                        if (!string.IsNullOrWhiteSpace(galleryName))
-                        { 
-                            galleryId = (databaseHelper?.GetGalleryIdByName(galleryName)?.Result) ?? 1;
-                        }
+                        filterContext.Result = new RedirectToActionResult("Index", "Error", new { Reason = ErrorCode.InvalidSecretKey }, false);
+                        return;
                     }
 
-                    if (galleryId != null)
-                    { 
-                        var gallery = databaseHelper?.GetGallery(galleryId.Value).Result;
-                        if (gallery != null)
-                        { 
-                            var encryptionHelper = filterContext.HttpContext.RequestServices.GetService<IEncryptionHelper>();
-                            if (encryptionHelper != null)
-                            {
-                                var key = urlHelper!.ExtractQueryValue(request, "key", string.Empty);
-                                var enc = urlHelper!.ExtractQueryValue(request, "enc", "false")!.ToLower();
-
-                                if (!bool.TryParse(enc, out var isEncrypted))
-                                {
-                                    var logger = filterContext.HttpContext.RequestServices.GetService<ILogger<RequiresSecretKeyAttribute>>();
-                                    if (logger != null)
-                                    {
-                                        logger.LogWarning($"A request was made to an endpoint with an invalid encryption flag");
-                                    }
-
-                                    filterContext.Result = new RedirectToActionResult("Index", "Error", new { Reason = ErrorCode.InvalidSecretKey }, false);
-                                }
-                                else if (!isEncrypted && !string.IsNullOrWhiteSpace(key) && encryptionHelper.IsEncryptionEnabled())
-                                {
-                                    var queryString = HttpUtility.ParseQueryString(request.QueryString.ToString());
-                                    queryString.Set("enc", "true");
-                                    queryString.Set("key", encryptionHelper.Encrypt(key));
-
-                                    filterContext.Result = new RedirectResult($"/Gallery?{queryString.ToString()}");
-                                }
-                                else if (!string.IsNullOrWhiteSpace(gallery.SecretKey))
-                                {
-                                    if (!string.IsNullOrWhiteSpace(key))
-                                    {
-                                        var secretKey = encryptionHelper.IsEncryptionEnabled() ? encryptionHelper.Encrypt(gallery.SecretKey) : gallery.SecretKey;
-                                        if (!string.IsNullOrWhiteSpace(secretKey) && !string.Equals(secretKey, key))
-                                        {
-                                            var logger = filterContext.HttpContext.RequestServices.GetService<ILogger<RequiresSecretKeyAttribute>>();
-                                            if (logger != null)
-                                            {
-                                                logger.LogWarning($"A request was made to an endpoint with an invalid secret key");
-                                            }
-
-                                            filterContext.Result = new RedirectToActionResult("Index", "Error", new { Reason = ErrorCode.InvalidSecretKey }, false);
-                                        }
-                                    }
-                                    else
-                                    {
-                                        filterContext.Result = new RedirectResult($"/Gallery/Login?identifier={gallery.Identifier}");
-                                    }
-                                }
-                            }
-                        }
+                    if (!string.Equals(secretKey, key))
+                    {
+                        filterContext.Result = new RedirectToActionResult("Index", "Error", new { Reason = ErrorCode.InvalidSecretKey }, false);
+                        return;
                     }
                 }
             }
             catch (Exception ex)
             {
-                var logger = filterContext.HttpContext.RequestServices.GetService<ILogger<RequiresSecretKeyAttribute>>();
+                var logger = services.GetService<ILogger<RequiresSecretKeyAttribute>>();
                 if (logger != null)
                 {
                     logger.LogError(ex, $"Failed to validate secure key - {ex?.Message}");
@@ -103,4 +100,4 @@ namespace Memtly.Core.Attributes
             }
         }
     }
-}
+}
